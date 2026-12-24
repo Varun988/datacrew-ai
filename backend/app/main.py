@@ -1,0 +1,51 @@
+from backend.app.api.datasets import router as datasets_router
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from backend.app.api.health import router as health_router
+from backend.app.core.config import get_settings
+from backend.app.core.logging import configure_logging
+
+
+def create_app() -> FastAPI:
+
+    settings = get_settings()
+
+    configure_logging(settings.log_level)
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        debug=settings.debug,
+    )
+
+    app.include_router(
+        health_router,
+        prefix="/api/v1",
+    )
+
+    @app.exception_handler(Exception)
+    async def global_exception_handler(
+        request: Request,
+        exc: Exception,
+    ):
+        logging.exception(
+            "Unhandled application error"
+        )
+
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "internal_server_error",
+                "message": "An unexpected error occurred.",
+            },
+        )
+
+    app.include_router(datasets_router, prefix="/api/v1")
+
+    return app
+
+
+app = create_app()
