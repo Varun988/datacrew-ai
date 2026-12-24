@@ -1,3 +1,4 @@
+from backend.app.api.agent_analysis import router as agent_analysis_router
 from backend.app.api.datasets import router as datasets_router
 import logging
 
@@ -44,6 +45,8 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(datasets_router, prefix="/api/v1")
+
+    app.include_router(agent_analysis_router, prefix="/api/v1")
 
     return app
 
