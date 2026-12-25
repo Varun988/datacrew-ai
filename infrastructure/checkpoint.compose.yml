@@ -1,0 +1,19 @@
+services:
+  checkpoint_db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: datacrew
+      POSTGRES_PASSWORD: ${DATACREW_DB_PASSWORD:?set password in .env.checkpoint}
+      POSTGRES_DB: datacrew
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - checkpoint_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datacrew -d datacrew"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  checkpoint_pgdata:

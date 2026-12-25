@@ -234,3 +234,6 @@ __pycache__/
 *.bak
 *.log
 .DS_Store
+
+# Local checkpoint database credentials
+.env.checkpoint

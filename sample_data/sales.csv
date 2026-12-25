@@ -1,0 +1,11 @@
+product,region,revenue,quantity
+Laptop,North,50000,10
+Mouse,South,5000,50
+Keyboard,North,8000,20
+Monitor,West,15000,15
+Laptop,South,,8
+Mouse,North,3000,30
+Keyboard,East,7000,18
+Monitor,South,12000,12
+Laptop,West,45000,9
+Mouse,East,,25
