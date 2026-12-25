@@ -1,5 +1,6 @@
 """Unified Supervisor -> Discovery / Quality / SQL / Validation workflow."""
 from typing import Callable, Literal, TypedDict
+from pathlib import Path
 import math
 import pandas as pd
 from pydantic import BaseModel, Field
@@ -9,6 +10,7 @@ from backend.app.services.analytics import run_aggregate
 from backend.app.services.statistics import calculate
 from backend.app.services.visualization import build_chart
 from backend.app.services.insights import generate_insights
+from backend.app.services.dataset_registry import DatasetRegistry
 
 WORKERS = ("discovery", "quality", "sql_analyst", "statistics", "visualization", "validator", "insights")
 
@@ -35,7 +37,8 @@ class UnifiedPlan(BaseModel):
 
 class State(TypedDict, total=False):
     question: str
-    frame: pd.DataFrame
+    frame: pd.DataFrame  # Legacy tests only; not used for persisted runs
+    dataset_id: str
     plan: dict
     pending: list[str]
     next_task: str
@@ -63,9 +66,19 @@ def groq_unified_planner(question: str, frame: pd.DataFrame) -> dict:
     ])
     return result.model_dump()
 
-def build_unified_graph(planner: Callable[[str, pd.DataFrame], dict] = groq_unified_planner):
+def build_unified_graph(planner: Callable[[str, pd.DataFrame], dict] = groq_unified_planner,
+                        registry: DatasetRegistry | None = None, checkpointer=None, interrupt_before=None):
+    registry = registry or DatasetRegistry(Path('.datacrew/datasets'))
+
+    def load_frame(state: State) -> pd.DataFrame:
+        if 'dataset_id' in state:
+            meta = registry.get_metadata(state['dataset_id'])
+            return read_dataset(meta['original_filename'], registry.read(state['dataset_id']))
+        if 'frame' in state:
+            return state['frame']  # Compatibility only; never checkpoint this path.
+        raise ValueError('Missing dataset_id')
     def supervisor(state: State) -> dict:
-        plan = UnifiedPlan.model_validate(planner(state["question"], state["frame"]))
+        plan = UnifiedPlan.model_validate(planner(state["question"], load_frame(state)))
         tasks = list(dict.fromkeys(plan.tasks))
         if "sql_analyst" in tasks and plan.sql is None:
             raise ValueError("SQL task requires a SQL plan")
@@ -85,31 +98,31 @@ def build_unified_graph(planner: Callable[[str, pd.DataFrame], dict] = groq_unif
                 "next_task": tasks[0], "trace": ["supervisor"]}
 
     def discovery(state: State) -> dict:
-        frame = state["frame"]
+        frame = load_frame(state)
         return {"discovery": {"rows": len(frame), "columns": [str(c) for c in frame.columns]},
                 "trace": state["trace"] + ["discovery"]}
 
     def quality(state: State) -> dict:
-        frame = state["frame"]
+        frame = load_frame(state)
         missing = {str(c): int(frame[c].isna().sum()) for c in frame.columns}
         return {"quality": {"missing_by_column": missing, "total_missing": sum(missing.values())},
                 "trace": state["trace"] + ["quality"]}
 
     def sql_analyst(state: State) -> dict:
-        result = run_aggregate(state["frame"], **state["plan"]["sql"])
+        result = run_aggregate(load_frame(state), **state["plan"]["sql"])
         return {"sql": result, "trace": state["trace"] + ["sql_analyst"]}
 
     def statistics(state: State) -> dict:
-        result = calculate(state["frame"], **state["plan"]["statistics"])
+        result = calculate(load_frame(state), **state["plan"]["statistics"])
         return {"statistics": result, "trace": state["trace"] + ["statistics"]}
 
     def visualization(state: State) -> dict:
-        chart = build_chart(state["frame"], **state["plan"]["visualization"],
+        chart = build_chart(load_frame(state), **state["plan"]["visualization"],
                             sql_result=state.get("sql"))
         return {"visualization": chart, "trace": state["trace"] + ["visualization"]}
 
     def validator(state: State) -> dict:
-        frame, sql_plan = state["frame"], state["plan"]["sql"]
+        frame, sql_plan = load_frame(state), state["plan"]["sql"]
         if sql_plan["group_by"] is not None:
             verdict = {"status": "not_verified", "reason": "Grouped validation pending"}
         else:
@@ -151,11 +164,14 @@ def build_unified_graph(planner: Callable[[str, pd.DataFrame], dict] = groq_unif
     for name in WORKERS:
         graph.add_edge(name, "advance")
     graph.add_conditional_edges("advance", route, {**mapping, "done": END})
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)
 
 def run_unified(question: str, filename: str, data: bytes, planner=groq_unified_planner) -> dict:
-    frame = read_dataset(filename, data)
-    output = build_unified_graph(planner).invoke({"question": question, "frame": frame},
+    # Validate before storing; graph state contains dataset_id, not DataFrame.
+    read_dataset(filename, data)
+    registry = DatasetRegistry(Path('.datacrew/datasets'))
+    metadata = registry.register(filename, data)
+    output = build_unified_graph(planner, registry=registry).invoke({'question': question, 'dataset_id': metadata['dataset_id']},
                                                   config={"recursion_limit": 20})
     return {"question": question, "plan": output["plan"],
             "discovery": output.get("discovery"), "quality": output.get("quality"),
