@@ -1,0 +1,34 @@
+name: Backend Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Run offline backend tests (locked dependencies)
+        if: hashFiles('uv.lock') != ''
+        run: uv run --frozen pytest backend/tests -q
+
+      - name: Run offline backend tests (no lockfile)
+        if: hashFiles('uv.lock') == ''
+        run: uv run pytest backend/tests -q
