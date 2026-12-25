@@ -1,3 +1,5 @@
+from backend.app.api.unified_analysis import router as unified_router
+from backend.app.api.sql_analysis import router as sql_analysis_router
 from backend.app.api.agent_analysis import router as agent_analysis_router
 from backend.app.api.datasets import router as datasets_router
 import logging
@@ -47,6 +49,10 @@ def create_app() -> FastAPI:
     app.include_router(datasets_router, prefix="/api/v1")
 
     app.include_router(agent_analysis_router, prefix="/api/v1")
+
+    app.include_router(sql_analysis_router, prefix="/api/v1")
+
+    app.include_router(unified_router, prefix="/api/v1")
 
     return app
 
