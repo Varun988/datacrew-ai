@@ -58,3 +58,9 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+# Milestone 12.5: opt-in single-user conversation endpoints
+import os as _datacrew_os
+if _datacrew_os.environ.get('DATACREW_ENABLE_CONVERSATIONS') == '1':
+    from backend.app.api.conversations import router as _conversation_router
+    app.include_router(_conversation_router, prefix='/api/v1')

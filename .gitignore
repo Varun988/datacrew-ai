@@ -243,3 +243,10 @@ __pycache__/
 *.py.m11bak
 *.py.m113bak
 *.py.m114bak
+
+.env.conversations
+
+.env.conversations
+
+# Local installer backups
+*.py.m*bak
