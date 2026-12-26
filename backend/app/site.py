@@ -23,3 +23,7 @@ app.add_middleware(UploadGuard)
 # DataCrew M15.5.3 request observability
 from backend.app.request_observability import RequestObservability
 app.add_middleware(RequestObservability)
+
+# DataCrew M15.5.4 overload guard
+from backend.app.analysis_concurrency_guard import AnalysisConcurrencyGuard
+app.add_middleware(AnalysisConcurrencyGuard)
