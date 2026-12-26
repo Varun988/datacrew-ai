@@ -250,3 +250,16 @@ __pycache__/
 
 # Local installer backups
 *.py.m*bak
+
+# Installer-generated backups
+*.bak.*
+*.backup.*
+
+# Frontend generated files
+frontend/node_modules/
+frontend/dist/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
