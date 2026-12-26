@@ -15,3 +15,11 @@ app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="front
 # DataCrew M15.5.1 guard
 from backend.app.analysis_guard import AnalysisRateGuard
 app.add_middleware(AnalysisRateGuard)
+
+# DataCrew M15.5.2 upload guard
+from backend.app.upload_guard import UploadGuard
+app.add_middleware(UploadGuard)
+
+# DataCrew M15.5.3 request observability
+from backend.app.request_observability import RequestObservability
+app.add_middleware(RequestObservability)
