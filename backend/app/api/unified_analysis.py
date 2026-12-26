@@ -5,6 +5,8 @@ from starlette.concurrency import run_in_threadpool
 from backend.app.agents.unified_workflow import run_unified
 from backend.app.services.ingestion import DatasetError, MAX_BYTES
 from backend.app.services.analytics import AnalyticsError
+from backend.app.services.groq_reliability import AdvancedSQLPlannerError
+from backend.app.services.advanced_sql_hardening import AdvancedSQLResultError
 
 router = APIRouter(prefix="/agent-analysis", tags=["Agents"])
 logger = logging.getLogger(__name__)
@@ -20,6 +22,9 @@ async def unified_analysis(file: UploadFile = File(...),
         raise HTTPException(status_code=413, detail="File exceeds 10 MiB")
     try:
         return await run_in_threadpool(run_unified, question, file.filename or "", data)
+    except (AdvancedSQLPlannerError, AdvancedSQLResultError):
+        # Let the dedicated FastAPI exception handlers sanitize these failures.
+        raise
     except (DatasetError, AnalyticsError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:

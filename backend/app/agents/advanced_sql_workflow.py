@@ -16,6 +16,9 @@ class AdvancedState(TypedDict, total=False):
     trace: list[str]
 
 
+from backend.app.services.groq_reliability import retry_groq_planner
+
+@retry_groq_planner
 def groq_advanced_planner(question: str, frame: pd.DataFrame) -> dict:
     """One model call, schema only; never send dataset rows."""
     from langchain_groq import ChatGroq
@@ -43,9 +46,11 @@ def _equal(a, b):
     return a == b
 
 
+# M16.2D.6: full ranked group verification
 def validate_advanced(frame: pd.DataFrame, plan: dict, sql_result: dict) -> dict:
-    """Independently calculate each metric using pandas and compare selected rows."""
+    """Independently calculate and rank every group before applying LIMIT."""
     spec = AdvancedSQLPlan.model_validate(plan)
+
     def metrics_for(part):
         values = {}
         for metric in spec.metrics:
@@ -54,41 +59,34 @@ def validate_advanced(frame: pd.DataFrame, plan: dict, sql_result: dict) -> dict
             else:
                 series = part[metric.column]
                 value = {"sum": lambda: series.sum(min_count=1),
-                         "avg": series.mean, "min": series.min, "max": series.max}[metric.operation]()
+                         "avg": series.mean, "min": series.min,
+                         "max": series.max}[metric.operation]()
             values[metric.alias] = None if pd.isna(value) else value
         return values
+
     if spec.group_by is None:
         expected = [metrics_for(frame)]
     else:
-        expected = []
-        for group_value, part in frame.groupby(spec.group_by, dropna=False, sort=False):
-            expected.append({"group_value": None if pd.isna(group_value) else group_value,
-                             **metrics_for(part)})
-    if spec.order_by:
-        key = spec.order_by
-        expected.sort(key=lambda row: (row[key] is None, -(float(row[key])) if spec.descending and row[key] is not None else float(row[key]) if row[key] is not None else 0))
-    elif spec.group_by:
-        # DuckDB sorts groups by native type, not necessarily string representation.
-        # Match by group key below when there is no metric ordering.
-        if len(expected) > spec.limit:
-            return {"status": "not_verified", "reason": "Top-N groups without metric ordering cannot be independently ranked"}
+        expected = [{"group_value": None if pd.isna(key) else key, **metrics_for(part)}
+                    for key, part in frame.groupby(spec.group_by, dropna=False, sort=False)]
+        try:
+            ranked = pd.DataFrame(expected).sort_values(
+                "group_value", ascending=True, na_position="last", kind="stable")
+            if spec.order_by:
+                ranked = ranked.sort_values(spec.order_by,
+                    ascending=not spec.descending, na_position="last", kind="stable")
+            expected = ranked.to_dict("records")
+        except (TypeError, ValueError):
+            return {"status": "not_verified", "reason": "Unsupported grouping sort semantics"}
     expected = expected[:spec.limit]
-    actual = sql_result.get("rows", [])
-    if len(expected) != len(actual):
+    actual = sql_result.get("rows") if isinstance(sql_result, dict) else None
+    if not isinstance(actual, list) or len(actual) != len(expected):
         return {"status": "mismatch", "reason": "Row count differs"}
-    if spec.group_by and not spec.order_by:
-        remaining = list(expected)
-        for row in actual:
-            matched = next((i for i, item in enumerate(remaining) if _equal(item["group_value"], row.get("group_value"))), None)
-            if matched is None:
-                return {"status": "mismatch", "reason": "Unexpected grouping key"}
-            left = remaining.pop(matched)
-            if set(left) != set(row) or not all(_equal(v, row[k]) for k, v in left.items()):
-                return {"status": "mismatch", "reason": "Metric differs"}
-    else:
-        for left, right in zip(expected, actual):
-            if set(left) != set(right) or not all(_equal(value, right[name]) for name, value in left.items()):
-                return {"status": "mismatch", "reason": "Metric or grouping differs"}
+    for left, right in zip(expected, actual):
+        if not isinstance(right, dict) or set(left) != set(right):
+            return {"status": "mismatch", "reason": "Result fields differ"}
+        if not all(_equal(value, right[name]) for name, value in left.items()):
+            return {"status": "mismatch", "reason": "Top-N selection, order, or metric differs"}
     return {"status": "verified"}
 
 
@@ -119,3 +117,30 @@ def run_advanced_sql(question: str, frame: pd.DataFrame, planner: Callable = gro
     return {"question": question, "plan": output["plan"], "sql": output["sql"],
             "validation": output["validation"], "trace": output["trace"],
             "status": "completed" if output["validation"]["status"] == "verified" else "validation_failed"}
+
+# M16.2D.1: verify advanced result rows
+_original_run_advanced_sql = run_advanced_sql
+
+def run_advanced_sql(question, frame, *args, **kwargs):
+    """Run existing graph and fail closed if independently checked metrics differ."""
+    from backend.app.services.advanced_sql_hardening import verify_returned_rows
+    result = _original_run_advanced_sql(question, frame, *args, **kwargs)
+    if not isinstance(result, dict):
+        raise ValueError("Invalid advanced SQL workflow response")
+    sql = result.get("sql")
+    rows = result.get("results")
+    if not isinstance(rows, list) and isinstance(sql, dict):
+        rows = sql.get("rows")
+    if not isinstance(rows, list):
+        rows = result.get("rows")
+    # M16.2D.7.1: fail closed on ranking or row verification failure
+    from backend.app.services.advanced_sql_hardening import AdvancedSQLResultError
+    validation = result.get("validation")
+    if not isinstance(validation, dict) or validation.get("status") != "verified":
+        raise AdvancedSQLResultError("Advanced SQL ranking verification failed")
+    report = verify_returned_rows(frame, result.get("plan"), rows)
+    if report.get("status") != "verified_rows":
+        raise AdvancedSQLResultError("Advanced SQL row verification failed")
+    result = dict(result)
+    result["row_verification"] = {**report, "selection_verified": True}
+    return result

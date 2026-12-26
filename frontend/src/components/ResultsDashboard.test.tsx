@@ -77,4 +77,39 @@ describe('ResultsDashboard', () => {
     rerender(<ResultsDashboard result={response({ visualization: { kind: 'bar', plotly: { data: [{ type: 'bar', x: ['N'], y: [10] }] } } })} />)
     expect(await screen.findByTestId('mock-chart')).toBeInTheDocument()
   })
+
+  it('renders advanced multi-metric SQL columns and grouped values', () => {
+    render(<ResultsDashboard result={response({
+      plan: { tasks: ['sql_analyst'], advanced_sql: {
+        metrics: [
+          { operation: 'sum', column: 'revenue', alias: 'total_rev' },
+          { operation: 'avg', column: 'revenue', alias: 'avg_rev' },
+          { operation: 'count', column: null, alias: 'txn_count' },
+        ], group_by: 'region', order_by: 'total_rev', limit: 5,
+      } },
+      sql: { rows: [
+        { group_value: 'North', total_rev: 4000, avg_rev: 2000, txn_count: 2 },
+        { group_value: 'South', total_rev: 1500, avg_rev: 1500, txn_count: 1 },
+      ], row_count: 2 },
+      validation: { status: 'verified' },
+    })} />)
+    const table = within(screen.getByRole('region', { name: 'Advanced SQL results' })).getByRole('table')
+    expect(within(table).getByRole('columnheader', { name: 'region' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'total rev' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'avg rev' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'txn count' })).toBeInTheDocument()
+    expect(within(table).getByText('North')).toBeInTheDocument()
+    expect(within(table).getByText('4,000')).toBeInTheDocument()
+    expect(screen.getByText('✓ Verified')).toBeInTheDocument()
+  })
+
+  it('renders advanced scalar metrics without a grouping column', () => {
+    render(<ResultsDashboard result={response({
+      plan: { advanced_sql: { metrics: [{ operation: 'count', column: null, alias: 'transactions' }], group_by: null } },
+      sql: { rows: [{ transactions: 3 }], row_count: 1 },
+    })} />)
+    const table = within(screen.getByRole('region', { name: 'Advanced SQL results' })).getByRole('table')
+    expect(within(table).getByRole('columnheader', { name: 'transactions' })).toBeInTheDocument()
+    expect(within(table).getByText('3')).toBeInTheDocument()
+  })
 })

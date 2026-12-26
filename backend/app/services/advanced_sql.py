@@ -52,8 +52,10 @@ def execute_advanced(frame: pd.DataFrame, plan: dict) -> dict:
         query += f" GROUP BY {group}"
     if spec.order_by:
         query += f" ORDER BY {quote(spec.order_by)} {'DESC' if spec.descending else 'ASC'} NULLS LAST"
+        if group:
+            query += ", group_value ASC NULLS LAST"
     elif group:
-        query += " ORDER BY group_value NULLS LAST"
+        query += " ORDER BY group_value ASC NULLS LAST"
     query += " LIMIT ?"
     with duckdb.connect(database=":memory:") as conn:
         conn.register("dataset", frame)

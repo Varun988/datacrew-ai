@@ -185,6 +185,10 @@ def build_unified_graph(planner: Callable[[str, pd.DataFrame], dict] = groq_unif
     return graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)
 
 def run_unified(question: str, filename: str, data: bytes, planner=groq_unified_planner) -> dict:
+    # M16.2C.1: advanced SQL is explicitly opt-in and off by default.
+    from backend.app.agents.advanced_unified_bridge import is_advanced_request, run_advanced_unified
+    if is_advanced_request(question):
+        return run_advanced_unified(question, filename, data)
     # Validate before storing; graph state contains dataset_id, not DataFrame.
     read_dataset(filename, data)
     registry = DatasetRegistry(Path('.datacrew/datasets'))

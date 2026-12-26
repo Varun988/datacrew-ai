@@ -1,6 +1,7 @@
 import type { AnalysisResponse } from '../services/analyticsApi'
 import { lazy, Suspense } from 'react'
 import StatisticsInsights from './StatisticsInsights'
+import AdvancedSQLTable from './AdvancedSQLTable'
 
 const AnalyticsChart = lazy(() => import('./AnalyticsChart'))
 
@@ -28,6 +29,7 @@ function agentLabel(name: string): string {
 
 export default function ResultsDashboard({ result }: { result: AnalysisResponse }) {
   const sql = asObject(result.sql)
+  const advancedPlan = asObject(asObject(result.plan)?.advanced_sql)
   const rows = Array.isArray(sql?.rows) ? sql.rows : []
   const firstRow = asObject(rows[0])
   const rawMetric = firstRow?.result
@@ -65,6 +67,7 @@ export default function ResultsDashboard({ result }: { result: AnalysisResponse 
           )}
         </div>
       )}
+      {sql && advancedPlan && <AdvancedSQLTable sql={sql} plan={advancedPlan} />}
       {sql && groupBy && rows.length > 0 && (
         <section className="mt-5 overflow-hidden rounded-xl border border-slate-700 bg-slate-800 p-5" aria-label="Grouped SQL results">
           <h3 className="font-semibold">Grouped results</h3>

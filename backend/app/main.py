@@ -64,3 +64,7 @@ import os as _datacrew_os
 if _datacrew_os.environ.get('DATACREW_ENABLE_CONVERSATIONS') == '1':
     from backend.app.api.conversations import router as _conversation_router
     app.include_router(_conversation_router, prefix='/api/v1')
+
+# M16.2D.3: advanced SQL API exception handlers
+from backend.app.services.advanced_sql_api_errors import register_advanced_sql_errors
+register_advanced_sql_errors(app)
