@@ -11,3 +11,7 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend_dist"
 if not (FRONTEND_DIST / "index.html").is_file():
     raise RuntimeError("frontend_dist/index.html missing; use Dockerfile.fullstack")
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+
+# DataCrew M15.5.1 guard
+from backend.app.analysis_guard import AnalysisRateGuard
+app.add_middleware(AnalysisRateGuard)
